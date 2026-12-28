@@ -1,5 +1,7 @@
 /* ============================================================
    БЫСТРЫЕ СМЕНЫ — логика приложения
+   Каталог: jobs.json v2 — офферы (шаблон + per-city overrides),
+   разворачиваются по выбранному городу.
    ============================================================ */
 
 // --- Регистрация Service Worker для PWA ---
@@ -12,9 +14,30 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 // --- Отключение серой вспышки при тапе (Android) ---
 // Свойство нестандартное: задаём только в браузерах с реальной поддержкой,
 // чтобы Firefox не сыпал в консоль «Некорректное имя свойства» из CSS-файла.
-// -webkit-tap-highlight-color наследуется, поэтому достаточно задать его на <html>.
 if (window.CSS && CSS.supports('-webkit-tap-highlight-color', 'transparent')) {
   document.documentElement.style.setProperty('-webkit-tap-highlight-color', 'transparent');
+}
+
+/* ============================================================
+   ЯНДЕКС.МЕТРИКА
+   ID счётчика задаётся константой FS_METRIKA_ID в index.html
+   (0 = счётчик не подключён, цели молча пропускаются — ошибок в консоли нет).
+   ============================================================ */
+const METRIKA_ID = Number(window.FS_METRIKA_ID || 0);
+(function initMetrika(){
+  if (!METRIKA_ID) return;
+  /* Код вставки Яндекс.Метрики (официальный сниппет) */
+  (function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};
+    m[i].l=1*new Date();
+    for (var j = 0; j < document.scripts.length; j++){if (document.scripts[j].src === r){return;}}
+    k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)
+  })(window, document, "script", "https://mc.yandex.ru/metrika/tag.js", "ym");
+  ym(METRIKA_ID, "init", { clickmap:true, trackLinks:true, accurateTrackBounce:true, webvisor:false });
+})();
+function trackGoal(name, params){
+  if (METRIKA_ID && typeof window.ym === 'function'){
+    try { window.ym(METRIKA_ID, 'reachGoal', name, params || {}); } catch(e){ /* Метрика недоступна — не ломаем UX */ }
+  }
 }
 
 // --- Тема (Dark / Light) ---
@@ -41,19 +64,50 @@ const ICON = {
   clock:  '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8zm.5-13H11v6l5.2 3.1.8-1.3-4.5-2.7V7z"/></svg>',
   check:  '<svg viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.5 3.8 10.7 9 12 5.2-1.3 9-6.5 9-12V5l-9-4zm-2 16-4-4 1.4-1.4L10 14.2l6.6-6.6L18 9l-8 8z"/></svg>',
   arrow:  '<svg viewBox="0 0 24 24"><path d="M7 17 17 7M17 7H8m9 0v9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  search: '<svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>'
+  search: '<svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>',
+  star:   '<svg viewBox="0 0 24 24"><path d="M12 17.3 6.2 20.3l1.1-6.4-4.7-4.5 6.5-.9L12 2.6l2.9 5.8 6.5.9-4.7 4.5 1.1 6.4z"/></svg>'
 };
 
-// --- Данные ---
+/* ============================================================
+   ДАННЫЕ
+   offersData — сырые офферы из jobs.json (v2);
+   jobsData   — офферы, развёрнутые для текущего города.
+   ============================================================ */
+let offersData = [];
 let jobsData = [];
-let cities = ["Москва","Санкт-Петербург","Казань","Екатеринбург","Новосибирск","Нижний Новгород","Самара","Ростов-на-Дону","Владивосток","Армавир"];
-let currentCity = "Казань";
-let currentFilter = "all";
+let cities = [];
+let currentCity = "Казань";     // дефолт, пока город не выбран/не определён
+let currentFilter = "all";      // чип: all | type | fav
+let currentGroup = "gig";       // gig (подработка) | long (вахта и постоянная)
+let searchQuery = "";
+let sortMode = "default";       // default | income | new
 let jobsLoadFailed = false;
+let userPickedCity = false;     // пользователь успел поменять город до окончания IP-определения
 
-const GLOBAL_CITIES = ["Россия","Удаленная работа","Все города"];
-const TYPE_LABELS = { courier:"Курьеры", warehouse:"Склады", loader:"Грузчики", kitchen:"Кухня", promo:"Промо", retail:"Торговля", call_center:"Колл-центр", other:"Разное" };
-const TYPE_ALIASES = { courier:"курьер", warehouse:"склад", loader:"грузчик", kitchen:"кухн", promo:"промо" };
+const FAV_KEY = 'fs-fav';
+let favorites = new Set();
+try { favorites = new Set(JSON.parse(localStorage.getItem(FAV_KEY)) || []); } catch(e){}
+
+const TYPE_LABELS = {
+  courier: "Курьеры", warehouse: "Склады", loader: "Грузчики", kitchen: "Кухня",
+  promo: "Промо", retail: "Торговля", call_center: "Колл-центр", other: "Уборка и разное"
+};
+const KIND_LABELS = { gig: "Подработка", permanent: "Постоянная", vahta: "Вахта", remote: "Удалённо" };
+
+// Предложный падеж для шаблонов описаний ({city_in}).
+// Незнакомый город — безопасная форма «в городе X».
+const CITY_IN = {
+  "Москва": "в Москве", "Санкт-Петербург": "в Санкт-Петербурге", "Казань": "в Казани",
+  "Екатеринбург": "в Екатеринбурге", "Нижний Новгород": "в Нижнем Новгороде",
+  "Самара": "в Самаре", "Новосибирск": "в Новосибирске", "Ростов-на-Дону": "в Ростове-на-Дону",
+  "Краснодар": "в Краснодаре", "Волгоград": "в Волгограде", "Воронеж": "в Воронеже",
+  "Пермь": "в Перми", "Уфа": "в Уфе", "Челябинск": "в Челябинске", "Тюмень": "в Тюмени",
+  "Омск": "в Омске", "Калуга": "в Калуге", "Набережные Челны": "в Набережных Челнах",
+  "Красногорск": "в Красногорске", "Домодедово": "в Домодедово"
+};
+function cityIn(city){
+  return CITY_IN[city] || ("в городе " + city);
+}
 
 // --- Партнёрская ссылка Яндекс Дистрибуции: Яндекс Браузер ---
 // Показывается в модалке вакансии строкой «Ссылки проверены в Яндекс Браузере».
@@ -72,12 +126,11 @@ function plural(n, forms){
   if (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14)) return forms[1];
   return forms[2];
 }
-function jobMatchesFilter(job, filter){
-  if (filter === 'all') return true;
-  const t = String(job.type || "").toLowerCase().trim();
-  if (t === filter) return true;
-  const alias = TYPE_ALIASES[filter] || filter;
-  return t.includes(alias) || String(job.title || "").toLowerCase().includes(alias);
+// Числовая оценка дохода из строки оплаты (максимум из встреченных чисел) — для сортировки
+function payToNum(pay){
+  const nums = String(pay || "").match(/\d[\d\s\u00a0]*/g);
+  if (!nums) return 0;
+  return Math.max.apply(null, nums.map(s => parseInt(s.replace(/[\s\u00a0]/g, ""), 10) || 0));
 }
 let toastTimer = null;
 function showToast(msg){
@@ -88,32 +141,106 @@ function showToast(msg){
   toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
 }
 
-// --- Загрузка jobs.json ---
+/* ============================================================
+   ЗАГРУЗКА И РАЗВЁРТЫВАНИЕ КАТАЛОГА
+   ============================================================ */
+
+// Защита от «хвостовых пробелов в ключах» (stray-пробел никогда не обнулит каталог)
+function normalizeKeys(obj){
+  const out = {};
+  Object.keys(obj || {}).forEach(k => { out[String(k).trim()] = obj[k]; });
+  return out;
+}
+
+// Совместимость: если из кэша SW прилетел старый jobs.json (v1, плоские карточки) —
+// разворачиваем его в офферы на лету, офлайн-пользователь не теряет каталог.
+function cardToOffer(j){
+  const o = normalizeKeys(j);
+  const kind = /вахт/i.test(o.title || "") ? "vahta"
+    : /(2\/2|5\/2|3\/2)/.test(o.schedule || "") ? "permanent"
+    : "gig";
+  return {
+    id: String(o.id), title: o.title, source: o.source, type: o.type, kind: kind,
+    geo: (o.city === "Россия") ? "russia" : "cities",
+    cities: (o.city === "Россия") ? undefined : [o.city],
+    pay: o.pay, payNum: payToNum(o.pay),
+    schedule: o.schedule, experience: o.experience, date: o.date, url: o.url,
+    cta: o.cta, description: o.description
+  };
+}
+
 async function loadJobs(){
   try{
     const response = await fetch("jobs.json", { cache: "no-cache" });
     if (!response.ok) throw new Error("Network response was not ok");
     const data = await response.json();
-    if (data && Array.isArray(data.jobs) && data.jobs.length > 0){
-      jobsData = data.jobs;
-      console.log("✅ Загружено вакансий из jobs.json:", jobsData.length);
+    if (data && Array.isArray(data.offers) && data.offers.length > 0){
+      // Быстрое вкл/выкл карточек: "active": false в jobs.json убирает оффер
+      // из каталога целиком (лента, чипы, поиск, избранное). Данные оффера
+      // не удаляются — обратное включение одной правкой в jobs.json.
+      const all = data.offers.map(normalizeKeys);
+      offersData = all.filter(o => o.active !== false);
+      if (all.length > offersData.length){
+        console.log("⏸ Отключённые офферы (active:false):", all.length - offersData.length);
+      }
+    } else if (data && Array.isArray(data.jobs) && data.jobs.length > 0){
+      offersData = data.jobs.map(cardToOffer);
     } else {
       throw new Error("jobs.json пуст");
     }
+    console.log("✅ Загружено офферов:", offersData.length);
   } catch (error){
     console.log("⚠️ Не удалось загрузить jobs.json:", error.message);
     jobsLoadFailed = true;
     return false;
   }
 
-  // Добавляем города из вакансий к базовому списку (кроме служебных "Россия" и т.п.)
-  const citySet = new Set(cities);
-  jobsData.forEach(job => {
-    if (job.city && !GLOBAL_CITIES.includes(job.city)) citySet.add(job.city);
+  // Список городов собирается из каталога: только города, где реально есть офферы.
+  // Служебного «Россия» в списке нет — глобальные офферы видны везде.
+  const citySet = new Set();
+  offersData.forEach(o => {
+    if (o.geo === "cities" && Array.isArray(o.cities)) o.cities.forEach(c => citySet.add(c));
   });
   cities = Array.from(citySet).sort((a,b) => a.localeCompare(b, 'ru'));
+  ensureCityInList(currentCity);
   jobsLoadFailed = false;
   return true;
+}
+
+function ensureCityInList(city){
+  if (city && !cities.includes(city)) cities.push(city);
+}
+
+// Разворачивание оффера для конкретного города: per-city overrides + подстановка шаблона
+function expandOffer(o, city){
+  const ov = (o.overrides && o.overrides[city]) || {};
+  const vars = Object.assign({}, o.vars, ov.vars);
+  const pay = ov.pay || o.pay;
+  const fill = (s) => String(s).replace(/\{(\w+)\}/g, (m, k) => {
+    if (k === "city_in") return cityIn(city);
+    if (k === "city") return city;
+    if (k === "pay") return pay;
+    return (vars[k] !== undefined) ? vars[k] : m;
+  });
+  return {
+    id: o.id, title: o.title, source: o.source, type: o.type, kind: o.kind,
+    geo: o.geo, city: city,
+    pay: fill(pay), payNum: ov.payNum || o.payNum || payToNum(fill(pay)),
+    schedule: o.schedule, experience: o.experience, date: o.date, url: o.url,
+    cta: o.cta, description: fill(ov.description || o.description)
+  };
+}
+
+// Белый список городов (P1): оффер с geo="cities" показываем только в его городах
+function visibleOffers(city){
+  return offersData.filter(o => o.geo !== "cities" || (Array.isArray(o.cities) && o.cities.includes(city)));
+}
+
+// Пересобрать развёрнутый каталог под текущий город и перерисовать ленту
+function refreshJobs(){
+  jobsData = visibleOffers(currentCity).map(o => expandOffer(o, currentCity));
+  buildChips();
+  renderJobs();
 }
 
 // Повторная загрузка (кнопка на экране ошибки)
@@ -121,10 +248,82 @@ async function retryLoadJobs(){
   showToast('Загружаем вакансии…');
   jobsLoadFailed = false;
   await loadJobs();
-  renderJobs();
+  refreshJobs();
 }
 
-// --- Инициализация ---
+/* ============================================================
+   ОДОМЕТР КЛИКОВ + ОБРАТНАЯ СВЯЗЬ
+   Клики пишутся в localStorage; через 7 дней без ответа — один раз
+   спрашиваем «получилось устроиться?» (одна модалка за сессию).
+   ============================================================ */
+const CLICKS_KEY = 'fs-clicks';
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+function loadClicks(){
+  try { return JSON.parse(localStorage.getItem(CLICKS_KEY)) || []; } catch(e){ return []; }
+}
+function saveClicks(clicks){
+  try { localStorage.setItem(CLICKS_KEY, JSON.stringify(clicks.slice(-50))); } catch(e){}
+}
+function logClick(offer, city){
+  const clicks = loadClicks();
+  clicks.push({ id: offer.id, title: offer.title, city: city, ts: Date.now(), answered: null, asked: false });
+  saveClicks(clicks);
+}
+function maybeAskFeedback(){
+  try {
+    if (sessionStorage.getItem('fs-fb-shown')) return; // не больше одной модалки за сессию
+    const clicks = loadClicks();
+    const pending = clicks.filter(c => !c.answered && !c.asked && (Date.now() - c.ts) > WEEK_MS);
+    if (!pending.length) return;
+    const click = pending[pending.length - 1];
+    click.asked = true;
+    saveClicks(clicks);
+    sessionStorage.setItem('fs-fb-shown', '1');
+    // не спорим с другими модалками
+    if (document.querySelector('.modal.active')) return;
+    showFeedbackModal(click);
+  } catch(e){ /* приватный режим — просто пропускаем */ }
+}
+function showFeedbackModal(click){
+  document.getElementById('feedback-text').innerHTML =
+    `Вы откликались на «<strong>${escapeHtml(click.title)}</strong>» (${escapeHtml(click.city)}). Получилось устроиться?`;
+  document.querySelectorAll('#feedback-modal [data-answer]').forEach(btn => {
+    btn.onclick = () => {
+      const clicks = loadClicks();
+      const c = clicks.find(x => x.ts === click.ts && x.id === click.id);
+      if (c) { c.answered = btn.dataset.answer; saveClicks(clicks); }
+      trackGoal('feedback', { offer: click.id, answer: btn.dataset.answer });
+      closeModal(document.getElementById('feedback-modal'));
+      showToast('Спасибо за ответ!');
+    };
+  });
+  openModal(document.getElementById('feedback-modal'));
+}
+
+/* ============================================================
+   МОДАЛЬНЫЕ ОКНА: единое управление + focus-trap + возврат фокуса
+   ============================================================ */
+let lastFocused = null;
+function openModal(el, focusEl){
+  lastFocused = document.activeElement;
+  el.classList.add('active');
+  document.body.style.overflow = 'hidden';
+  const target = focusEl || el.querySelector('button, [href], input, select');
+  if (target) target.focus();
+}
+function closeModal(el){
+  el.classList.remove('active');
+  if (!document.querySelector('.modal.active')) document.body.style.overflow = '';
+  if (lastFocused && lastFocused.focus){ try { lastFocused.focus(); } catch(e){} }
+  lastFocused = null;
+}
+function closeAnyModal(){
+  document.querySelectorAll('.modal.active').forEach(closeModal);
+}
+
+/* ============================================================
+   ИНИЦИАЛИЗАЦИЯ
+   ============================================================ */
 async function init(){
   await loadJobs();
   bindStaticEvents();
@@ -132,11 +331,14 @@ async function init(){
   const savedCity = localStorage.getItem('selectedCity');
   if (savedCity){
     currentCity = savedCity;
-    if (!cities.includes(savedCity)) cities.push(savedCity);
-    updateUI();
-  } else {
+    ensureCityInList(savedCity);
+  }
+  updateCityUI();
+  if (!savedCity){
+    // Рендер уже произошёл с дефолтом — IP-определение ничего не блокирует
     detectCityByIP();
   }
+  setTimeout(maybeAskFeedback, 2500);
 }
 if (document.readyState === 'loading'){
   document.addEventListener('DOMContentLoaded', init);
@@ -144,45 +346,106 @@ if (document.readyState === 'loading'){
   init();
 }
 
-function updateUI(){
+function updateCityUI(){
   document.getElementById("current-city").textContent = currentCity;
   document.getElementById("city-confirm").classList.remove("visible");
-  renderJobs();
+  refreshJobs();
 }
 
-// --- Геолокация по IP ---
+// --- Геолокация по IP: не блокирует рендер, 4 cек на ответ, дефолт Казань ---
 function detectCityByIP(){
   const confirmBlock = document.getElementById("city-confirm");
   const confirmText = document.querySelector('.city-confirm-text');
   confirmBlock.classList.add("visible");
   confirmText.innerHTML = "Определяем ваш город…";
 
-  fetch('https://get.geojs.io/v1/ip/geo.json')
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  fetch('https://get.geojs.io/v1/ip/geo.json', { signal: controller.signal })
     .then(r => r.json())
     .then(data => {
-      let detectedCity = data.city || data.region || "Москва";
-      if (!cities.includes(detectedCity)) cities.push(detectedCity);
-      currentCity = detectedCity;
-      document.getElementById('current-city').textContent = currentCity;
-      confirmText.innerHTML = `Мы определили, что вы из <strong>${escapeHtml(currentCity)}</strong>. Всё верно?`;
-      renderJobs();
+      const detectedCity = data.city || data.region || "Казань";
+      if (!userPickedCity){
+        currentCity = detectedCity;
+        ensureCityInList(detectedCity);
+        document.getElementById('current-city').textContent = currentCity;
+        confirmText.innerHTML = `Мы определили, что вы из <strong>${escapeHtml(currentCity)}</strong>. Всё верно?`;
+        refreshJobs();
+      }
     })
     .catch(() => {
-      console.log("Не удалось определить IP, по умолчанию Москва");
-      currentCity = "Москва";
-      document.getElementById('current-city').textContent = currentCity;
-      confirmText.innerHTML = `Показываем вакансии для <strong>Москвы</strong>. Ваш город другой?`;
-      renderJobs();
-    });
+      console.log("Не удалось определить город, показываем дефолт");
+      confirmText.innerHTML = `Показываем вакансии для <strong>${escapeHtml(currentCity)}</strong>. Ваш город другой?`;
+    })
+    .finally(() => clearTimeout(timer));
 }
 
-// --- Отрисовка вакансий ---
+/* ============================================================
+   ГРУППЫ, ЧИПЫ, ФИЛЬТРЫ
+   Группа «Подработка» (kind=gig) — по умолчанию; вахта и постоянная
+   работа вынесены в отдельную явно названную группу.
+   ============================================================ */
+function inGroup(o){
+  return (currentGroup === 'gig') ? o.kind === 'gig' : (o.kind === 'vahta' || o.kind === 'permanent');
+}
+
+// Чипы строятся из типов, реально присутствующих в текущей группе И городе —
+// пустых чипов не бывает: «Грузчики»/«Промо» исчезнут сами, если таких офферов нет.
+function buildChips(){
+  const nav = document.getElementById('filters');
+  const counts = {};
+  jobsData.forEach(o => { if (inGroup(o) && o.type) counts[o.type] = (counts[o.type] || 0) + 1; });
+  const types = Object.keys(counts).sort((a,b) => counts[b] - counts[a]);
+
+  // После смены группы текущий тип может исчезнуть — сбрасываем на «Все»
+  if (currentFilter !== 'all' && currentFilter !== 'fav' && !types.includes(currentFilter)){
+    currentFilter = 'all';
+  }
+  const chips = ['all'].concat(types).concat(['fav']);
+  nav.innerHTML = chips.map(f => {
+    const label = (f === 'all') ? 'Все'
+      : (f === 'fav') ? `${ICON.star} Избранное`
+      : (TYPE_LABELS[f] || f);
+    return `<button class="filter-btn ${currentFilter === f ? 'active' : ''}" data-filter="${escapeHtml(f)}">${label}</button>`;
+  }).join('');
+}
+
+function getFilteredJobs(){
+  let list = jobsData.filter(inGroup);
+  if (currentFilter === 'fav'){
+    list = list.filter(j => favorites.has(j.id));
+  } else if (currentFilter !== 'all'){
+    list = list.filter(j => j.type === currentFilter);
+  }
+  if (searchQuery){
+    const q = searchQuery.toLowerCase();
+    list = list.filter(j => (j.title + ' ' + j.description).toLowerCase().includes(q));
+  }
+  if (sortMode === 'income'){
+    list = list.slice().sort((a,b) => (b.payNum || 0) - (a.payNum || 0));
+  } else if (sortMode === 'new'){
+    list = list.slice().sort((a,b) => String(b.date || '').localeCompare(String(a.date || ''), 'ru'));
+  }
+  return list;
+}
+
+/* ============================================================
+   ОТРИСОВКА ЛЕНТЫ
+   ============================================================ */
+// Честные ярлыки: подработка не выдаётся за вахту и наоборот
+function offerBadges(job){
+  const b = [KIND_LABELS[job.kind] || 'Вакансия'];
+  if (/свобод|гибк/i.test(job.schedule || "")) b.push('Свободный график');
+  if (/удал/i.test((job.schedule || "") + ' ' + (job.title || ""))) b.push('Удалённо');
+  return b;
+}
+
 function renderJobs(){
   const jobsList = document.getElementById('jobs-list');
   const jobsCount = document.getElementById('jobs-count');
 
   // Ошибка загрузки: показываем экран с повтором вместо пустого списка
-  if (jobsData.length === 0 && jobsLoadFailed){
+  if (offersData.length === 0 && jobsLoadFailed){
     jobsCount.textContent = '—';
     jobsList.innerHTML = `
       <div class="empty-state">
@@ -194,19 +457,24 @@ function renderJobs(){
     return;
   }
 
-  const filteredJobs = jobsData.filter(job => {
-    const isGlobal = GLOBAL_CITIES.includes(job.city);
-    return (isGlobal || job.city === currentCity) && jobMatchesFilter(job, currentFilter);
-  });
-
+  const filteredJobs = getFilteredJobs();
   jobsCount.textContent = `${filteredJobs.length} ${plural(filteredJobs.length, ['предложение','предложения','предложений'])}`;
 
   if (filteredJobs.length === 0){
+    let title = 'Вакансий не найдено';
+    let text = 'В выбранной категории или городе пока нет предложений. Попробуйте сбросить фильтры или выбрать другой город.';
+    if (searchQuery){
+      title = 'Ничего не нашлось';
+      text = `По запросу «${escapeHtml(searchQuery)}» в этом городе ничего нет. Попробуйте другое слово или сбросьте поиск.`;
+    } else if (currentFilter === 'fav'){
+      title = 'В избранном пока пусто';
+      text = 'Нажимайте звёздочку на карточке — вакансии соберутся здесь и не потеряются.';
+    }
     jobsList.innerHTML = `
       <div class="empty-state">
         <div class="empty-icon">${ICON.search}</div>
-        <div class="empty-title">Вакансий не найдено</div>
-        <div class="empty-text">В выбранной категории или городе пока нет предложений. Попробуйте сбросить фильтры или выбрать другой город.</div>
+        <div class="empty-title">${title}</div>
+        <div class="empty-text">${text}</div>
         <button class="btn-partner" onclick="resetFilters()">Сбросить фильтры</button>
         <button class="btn-partner" onclick="openCityModal()">Другой город</button>
       </div>`;
@@ -215,15 +483,23 @@ function renderJobs(){
 
   jobsList.innerHTML = filteredJobs.map((job, idx) => {
     const chipLabel = TYPE_LABELS[String(job.type).toLowerCase()] || 'Вакансия';
+    const badges = offerBadges(job);
+    const isFav = favorites.has(job.id);
+    // Глобальные офферы (geo=russia) честно помечаем: город нужно уточнить
+    const cityLabel = (job.geo === 'russia') ? 'Россия · уточните город' : job.city;
     return `
     <article class="job-card" data-id="${escapeHtml(job.id)}" style="animation-delay:${Math.min(idx * 55, 400)}ms" tabindex="0" role="button" aria-label="Открыть вакансию ${escapeHtml(job.title)}">
       <div class="job-top">
         <h2 class="job-title">${escapeHtml(job.title)}</h2>
-        <span class="job-chip">${chipLabel}</span>
+        <button class="fav-btn ${isFav ? 'active' : ''}" data-fav="${escapeHtml(job.id)}" aria-label="${isFav ? 'Убрать из избранного' : 'Добавить в избранное'}" aria-pressed="${isFav}">${ICON.star}</button>
+      </div>
+      <div class="job-badges">
+        ${badges.map(b => `<span class="job-badge">${escapeHtml(b)}</span>`).join('')}
+        <span class="job-badge job-badge-type">${chipLabel}</span>
       </div>
       <div class="job-pay">${escapeHtml(job.pay)}</div>
       <div class="job-details">
-        <span class="job-tag">${ICON.pin} ${escapeHtml(job.city)}</span>
+        <span class="job-tag">${ICON.pin} ${escapeHtml(cityLabel)}</span>
         <span class="job-tag">${ICON.clock} ${escapeHtml(job.schedule)}</span>
         <span class="job-tag">${ICON.check} ${escapeHtml(job.experience)}</span>
       </div>
@@ -235,33 +511,59 @@ function renderJobs(){
   }).join('');
 }
 
-// --- Делегирование кликов по карточкам ---
+/* ============================================================
+   ИЗБРАННОЕ
+   ============================================================ */
+function saveFavorites(){
+  try { localStorage.setItem(FAV_KEY, JSON.stringify(Array.from(favorites))); } catch(e){}
+}
+function toggleFavorite(id){
+  if (favorites.has(id)) { favorites.delete(id); showToast('Убрали из избранного'); }
+  else { favorites.add(id); showToast('Добавили в избранное'); }
+  saveFavorites();
+  renderJobs();
+}
+
+/* ============================================================
+   СОБЫТИЯ: лента (делегирование — слушатели не дублируются)
+   ============================================================ */
 document.getElementById('jobs-list').addEventListener('click', function(e){
+  const favBtn = e.target.closest('.fav-btn');
+  if (favBtn){ e.stopPropagation(); toggleFavorite(favBtn.dataset.fav); return; }
   const card = e.target.closest('.job-card');
   if (card) openJobModal(card.dataset.id);
 });
 document.getElementById('jobs-list').addEventListener('keydown', function(e){
-  if (e.key === 'Enter'){
-    const card = e.target.closest('.job-card');
-    if (card) openJobModal(card.dataset.id);
-  }
+  if (e.key !== 'Enter') return;
+  if (e.target.closest('.fav-btn')) return; // Enter на звёздочке — её клик, не открытие карточки
+  const card = e.target.closest('.job-card');
+  if (card) openJobModal(card.dataset.id);
 });
 
-// --- Отклик с метками w_sub1/w_sub2 ---
-function applyJob(url, city, cta){
-  // Заглушка ссылки оффера (TODO_…): карточка ещё без партнёрской ссылки —
-  // честный тост вместо битого перехода. Убирается вместе с заменой url в jobs.json.
-  if (!url || url.startsWith('TODO')){
+/* ============================================================
+   ОТКЛИК
+   Метки w_sub1..w_sub4 пробрасываются в статистику Workle:
+   w_sub1 = канал (pwa_app), w_sub2 = город пользователя,
+   w_sub3 = id оффера, w_sub4 = источник. Клики пишем в одометр.
+   ============================================================ */
+function applyJob(offer, city){
+  // Заглушка ссылки оффера (TODO_…): честный тост вместо битого перехода
+  if (!offer.url || String(offer.url).startsWith('TODO')){
     showToast('Ссылка на отклик скоро появится');
     return;
   }
-  let finalUrl = url;
-  const params = `w_sub1=pwa_app&w_sub2=${encodeURIComponent(city)}`;
-  finalUrl += finalUrl.includes('?') ? `&${params}` : `?${params}`;
-  console.log('Переход по ссылке с метками:', finalUrl);
-  showToast(cta ? 'Открываем…' : 'Переходим к форме отклика…');
-  // Открываем сразу, в момент клика — иначе блокировщик всплывающих окон может порезать переход
-  window.open(finalUrl, '_blank');
+  const params = `w_sub1=pwa_app&w_sub2=${encodeURIComponent(city)}&w_sub3=${encodeURIComponent(offer.id)}&w_sub4=${encodeURIComponent(offer.source || '')}`;
+  const finalUrl = offer.url + (offer.url.includes('?') ? '&' : '?') + params;
+  // Цель и одометр — ДО window.open (иначе переход может «съесть» отправку)
+  trackGoal('apply', { offer: offer.id, city: city, source: offer.source || '' });
+  logClick(offer, city);
+  showToast(offer.cta ? 'Открываем…' : 'Переходим к форме отклика…');
+  // Открываем синхронно в момент клика — иначе блокировщик всплывающих окон
+  // может порезать переход. Если окно заблокировано — ведём текущей вкладкой.
+  const win = window.open(finalUrl, '_blank');
+  if (!win){
+    try { window.location.assign(finalUrl); } catch(e){ /* остаёмся на странице */ }
+  }
 }
 
 // --- Плашка города ---
@@ -273,15 +575,14 @@ function confirmCity(){
 
 // --- Модалка города ---
 function openCityModal(){
+  userPickedCity = true;
   document.getElementById("city-confirm").classList.remove("visible");
-  document.getElementById('city-modal').classList.add('active');
   document.getElementById('city-search').value = '';
   renderCities(); // полный список, чтобы сбросить результаты прошлого поиска
-  document.body.style.overflow = 'hidden';
+  openModal(document.getElementById('city-modal'), document.getElementById('city-search'));
 }
 function closeCityModal(){
-  document.getElementById('city-modal').classList.remove('active');
-  document.body.style.overflow = '';
+  closeModal(document.getElementById('city-modal'));
 }
 function renderCities(){
   const cityList = document.getElementById('city-list');
@@ -292,10 +593,12 @@ function renderCities(){
 }
 function selectCity(city){
   currentCity = city;
+  userPickedCity = true;
   document.getElementById("current-city").textContent = city;
   closeCityModal();
   document.getElementById("city-search").value = "";
-  renderJobs();
+  ensureCityInList(city);
+  refreshJobs();
   localStorage.setItem("selectedCity", city);
   showToast(`Город: ${city}`);
 }
@@ -335,12 +638,21 @@ document.getElementById('city-search').addEventListener('input', function(e){
   cityList.innerHTML = html || `<div class="empty-text" style="padding:18px 4px;margin:0;">Ничего не найдено — введите название города полностью.</div>`;
 });
 
-// --- Модалка вакансии ---
+/* ============================================================
+   МОДАЛКА ВАКАНСИИ
+   ============================================================ */
 function openJobModal(id){
   const job = jobsData.find(j => String(j.id) === String(id));
   if (!job) return;
   const description = job.description || "Описание вакансии пока не добавлено, но условия отличные. Нажмите кнопку ниже, чтобы перейти к официальной заявке.";
   const chipLabel = TYPE_LABELS[String(job.type).toLowerCase()] || 'Вакансия';
+  const badges = offerBadges(job);
+  // Глобальный оффер: честная строка про гео в модалке
+  const geoNote = (job.geo === 'russia')
+    ? `<div class="geo-note">Оффер доступен в большинстве городов России — уточните наличие в вашем городе при отклике.</div>`
+    : '';
+
+  trackGoal('job_open', { offer: job.id, city: currentCity });
 
   document.getElementById('job-modal-content').innerHTML = `
     <button class="btn-close-modal" id="job-modal-close" aria-label="Закрыть">
@@ -348,64 +660,108 @@ function openJobModal(id){
     </button>
     <div class="job-modal-source">${chipLabel}</div>
     <div class="job-modal-title">${escapeHtml(job.title)}</div>
+    <div class="job-badges">
+      ${badges.map(b => `<span class="job-badge">${escapeHtml(b)}</span>`).join('')}
+    </div>
     <div class="job-modal-pay">${escapeHtml(job.pay)}</div>
     <div class="job-modal-tags">
-      <span class="job-tag">${ICON.pin} ${escapeHtml(job.city)}</span>
+      <span class="job-tag">${ICON.pin} ${escapeHtml(job.geo === 'russia' ? 'Россия' : job.city)}</span>
       <span class="job-tag">${ICON.clock} ${escapeHtml(job.schedule)}</span>
       <span class="job-tag">${ICON.check} ${escapeHtml(job.experience)}</span>
       <span class="job-tag">${ICON.clock} Обновлено: ${escapeHtml(job.date)}</span>
     </div>
+    ${geoNote}
     <div class="job-modal-divider"></div>
     <div class="job-modal-description">${escapeHtml(description)}</div>
-    <div class="ad-note">Ссылки проверены в <a href="${BROWSER_AD_URL.replace(/&/g, '&amp;')}" target="_blank" rel="noopener nofollow">Яндекс Браузере</a><span class="ad-mark">Реклама</span><span class="ad-erid">erid: ${BROWSER_AD_ERID}</span></div>
+    <div class="ad-note">Ссылки проверены в <a href="${BROWSER_AD_URL.replace(/&/g, '&amp;')}" target="_blank" rel="noopener noreferrer nofollow">Яндекс Браузере</a><span class="ad-mark">Реклама</span><span class="ad-erid">erid: ${BROWSER_AD_ERID}</span></div>
     <button class="btn-modal-apply" id="btn-job-apply">${escapeHtml(job.cta || 'Откликнуться')} ${ICON.arrow}</button>`;
 
-  document.getElementById('job-modal-close').addEventListener('click', closeJobModal);
-  // w_sub2 = фактический город пользователя (для глобальных карточек «Россия»
+  document.getElementById('job-modal-close').addEventListener('click', () => closeJobModal());
+  // w_sub2 = фактический город пользователя (для глобальных офферов
   // раньше уходило слово «Россия» и гео в статистике терялось)
-  // job.cta — свой текст кнопки для промо-карточек (напр. «Установить»)
-  document.getElementById('btn-job-apply').addEventListener('click', () => applyJob(job.url, currentCity, job.cta));
-  document.getElementById('job-modal').classList.add('active');
-  document.body.style.overflow = 'hidden';
+  document.getElementById('btn-job-apply').addEventListener('click', () => applyJob(job, currentCity));
+  openModal(document.getElementById('job-modal'), document.getElementById('job-modal-close'));
 }
 function closeJobModal(){
-  document.getElementById('job-modal').classList.remove('active');
-  document.body.style.overflow = '';
+  closeModal(document.getElementById('job-modal'));
 }
 
-// --- Сброс фильтров ---
+// --- Сброс фильтров (кнопка в пустом состоянии) ---
 function resetFilters(){
   currentFilter = 'all';
-  document.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active'));
-  document.querySelector('.filter-btn[data-filter="all"]').classList.add('active');
+  searchQuery = "";
+  sortMode = "default";
+  const searchInput = document.getElementById('job-search');
+  const sortSelect = document.getElementById('sort-select');
+  if (searchInput) searchInput.value = "";
+  if (sortSelect) sortSelect.value = "default";
+  buildChips();
   renderJobs();
 }
 
-// --- Статические обработчики (вешаем один раз) ---
+/* ============================================================
+   СТАТИЧЕСКИЕ ОБРАБОТЧИКИ (вешаем один раз)
+   ============================================================ */
 function bindStaticEvents(){
   document.getElementById('city-open-btn').addEventListener('click', openCityModal);
   document.getElementById('btn-city-yes').addEventListener('click', confirmCity);
   document.getElementById('btn-city-no').addEventListener('click', openCityModal);
   document.getElementById('city-modal-close').addEventListener('click', closeCityModal);
+  document.getElementById('feedback-close').addEventListener('click', () =>
+    closeModal(document.getElementById('feedback-modal')));
 
-  document.getElementById('city-modal').addEventListener('click', function(e){
-    if (e.target === this) closeCityModal();
-  });
-  document.getElementById('job-modal').addEventListener('click', function(e){
-    if (e.target === this) closeJobModal();
-  });
-  document.addEventListener('keydown', function(e){
-    if (e.key === 'Escape'){ closeCityModal(); closeJobModal(); }
-  });
-
-  // Фильтры
-  document.querySelectorAll('.filter-btn').forEach(button => {
-    button.addEventListener('click', function(){
-      document.querySelectorAll('.filter-btn').forEach(btn => btn.classList.remove('active'));
-      this.classList.add('active');
-      currentFilter = this.dataset.filter;
-      renderJobs();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+  // Клик по затемнению закрывает любую модалку
+  ['city-modal', 'job-modal', 'feedback-modal'].forEach(id => {
+    document.getElementById(id).addEventListener('click', function(e){
+      if (e.target === this) closeModal(this);
     });
+  });
+
+  // Esc — закрыть; Tab — focus-trap внутри активной модалки
+  document.addEventListener('keydown', function(e){
+    if (e.key === 'Escape'){ closeAnyModal(); return; }
+    if (e.key !== 'Tab') return;
+    const modal = document.querySelector('.modal.active');
+    if (!modal) return;
+    const focusables = modal.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    if (!focusables.length) return;
+    const first = focusables[0], last = focusables[focusables.length - 1];
+    if (e.shiftKey && document.activeElement === first){ e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
+  });
+
+  // Группы: «Подработка» / «Вахта и постоянная»
+  document.querySelectorAll('.group-btn').forEach(button => {
+    button.addEventListener('click', function(){
+      if (this.dataset.group === currentGroup) return;
+      document.querySelectorAll('.group-btn').forEach(b => b.classList.remove('active'));
+      this.classList.add('active');
+      currentGroup = this.dataset.group;
+      if (currentFilter !== 'all' && currentFilter !== 'fav') currentFilter = 'all';
+      buildChips();
+      renderJobs();
+    });
+  });
+
+  // Чипы-фильтры (делегирование: чипы перерисовываются динамически)
+  document.getElementById('filters').addEventListener('click', function(e){
+    const btn = e.target.closest('.filter-btn');
+    if (!btn) return;
+    currentFilter = btn.dataset.filter;
+    this.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderJobs();
+  });
+
+  // Поиск по названию/описанию (live)
+  document.getElementById('job-search').addEventListener('input', function(e){
+    searchQuery = e.target.value.trim();
+    renderJobs();
+  });
+
+  // Сортировка
+  document.getElementById('sort-select').addEventListener('change', function(e){
+    sortMode = e.target.value;
+    renderJobs();
   });
 }

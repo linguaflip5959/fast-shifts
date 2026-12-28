@@ -208,10 +208,33 @@ button{font-family:var(--font-body);}
 }
 .btn-no:hover{border-color:var(--gold);color:var(--gold-text);}
 
+/* ================= ГРУППЫ ЗАНЯТОСТИ ================= */
+/* Честное разделение: «Подработка» отдельно от вахты и постоянной работы */
+.groups{
+  display:flex;gap:6px;
+  max-width:1100px;margin:18px auto 0;padding:0 18px;
+}
+.group-btn{
+  flex:1 1 0;white-space:nowrap;
+  background:var(--surface-2);
+  border:1px solid var(--line);
+  color:var(--muted);
+  padding:10px 14px;border-radius:14px;
+  font-size:13px;font-weight:800;letter-spacing:.2px;cursor:pointer;
+  transition:color .22s, border-color .22s, background-color .4s, box-shadow .22s;
+}
+.group-btn:hover:not(.active){border-color:var(--line-strong);color:var(--text-soft);background:var(--surface);}
+.group-btn.active{
+  color:var(--gold-text);
+  border-color:var(--gold-border);
+  background:var(--gold-tint);
+  box-shadow:0 0 0 1px var(--gold-border) inset;
+}
+
 /* ================= ФИЛЬТРЫ ================= */
 .filters{
   display:flex;gap:8px;
-  max-width:1100px;margin:18px auto 20px;padding:2px 18px;
+  max-width:1100px;margin:12px auto 20px;padding:2px 18px;
   overflow-x:auto;overflow-y:hidden;
   -webkit-overflow-scrolling:touch;
   scrollbar-width:none;scroll-behavior:smooth;
@@ -219,6 +242,7 @@ button{font-family:var(--font-body);}
 .filters::-webkit-scrollbar{display:none;}
 .filter-btn{
   flex:0 0 auto;white-space:nowrap;
+  display:inline-flex;align-items:center;gap:6px;
   background:var(--surface-2);
   border:1px solid var(--line);
   color:var(--muted);
@@ -226,11 +250,44 @@ button{font-family:var(--font-body);}
   font-size:13px;font-weight:700;letter-spacing:.2px;cursor:pointer;
   transition:color .22s, border-color .22s, background-color .4s, box-shadow .22s;
 }
+.filter-btn svg{width:12px;height:12px;fill:currentColor;}
 .filter-btn:hover:not(.active){border-color:var(--line-strong);color:var(--text-soft);background:var(--surface);}
 .filter-btn.active{
   background:linear-gradient(135deg,var(--gold-btn-1),var(--gold-btn-2));
   color:var(--gold-btn-text);border-color:transparent;
   box-shadow:var(--shadow-gold);
+}
+
+/* ================= ТУЛБАР: ПОИСК + СОРТИРОВКА ================= */
+.toolbar{
+  display:flex;gap:10px;align-items:center;
+  margin-bottom:16px;
+}
+.job-search-wrap{flex:1 1 auto;min-width:0;position:relative;}
+.job-search-wrap>svg{
+  position:absolute;right:16px;top:50%;transform:translateY(-50%);
+  width:15px;height:15px;fill:var(--muted);pointer-events:none;
+}
+.job-search{margin-bottom:0;}
+.sort-select{
+  flex:0 0 auto;max-width:46vw;
+  padding:13px 36px 13px 14px;
+  background:var(--surface-3);
+  border:1px solid var(--line);
+  border-radius:14px;
+  font-family:var(--font-body);font-size:13px;font-weight:700;color:var(--text);
+  outline:none;cursor:pointer;
+  appearance:none;-webkit-appearance:none;-moz-appearance:none;
+  background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
+  background-position:calc(100% - 18px) 55%,calc(100% - 13px) 55%;
+  background-size:5px 5px,5px 5px;background-repeat:no-repeat;
+  transition:border-color .22s, box-shadow .22s, background-color .4s, color .4s;
+}
+.sort-select:focus{border-color:var(--gold);box-shadow:0 0 0 4px var(--gold-tint);}
+.sort-select option{background:var(--surface);color:var(--text);}
+@media (max-width:480px){
+  .toolbar{flex-direction:column;align-items:stretch;}
+  .sort-select{max-width:none;width:100%;}
 }
 
 /* ================= СПИСОК ВАКАНСИЙ ================= */
@@ -279,15 +336,32 @@ button{font-family:var(--font-body);}
 .job-card:hover::before{opacity:1;}
 .job-card:active{transform:translateY(-1px);}
 
-.job-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px;}
+.job-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px;}
 .job-title{font-size:16.5px;font-weight:800;color:var(--text);line-height:1.3;letter-spacing:.1px;}
-.job-chip{
-  flex:0 0 auto;
-  font-size:10.5px;font-weight:800;letter-spacing:1px;text-transform:uppercase;
-  color:var(--gold-text);
-  background:var(--gold-tint);border:1px solid var(--gold-border);
-  padding:5px 11px;border-radius:var(--r-pill);white-space:nowrap;
+/* Честные ярлыки: подработка / вахта / постоянная / свободный график */
+.job-badges{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;}
+.job-badge{
+  font-size:10.5px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;
+  color:var(--text-soft);
+  background:var(--surface-3);border:1px solid var(--line-strong);
+  padding:4px 10px;border-radius:var(--r-pill);white-space:nowrap;
 }
+.job-badge-type{
+  color:var(--gold-text);
+  background:var(--gold-tint);border-color:var(--gold-border);
+}
+/* Кнопка избранного на карточке */
+.fav-btn{
+  flex:0 0 auto;width:34px;height:34px;border-radius:50%;
+  background:var(--surface-3);border:1px solid var(--line-strong);
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+  transition:all .22s;
+}
+.fav-btn svg{width:16px;height:16px;fill:var(--muted);transition:fill .22s,transform .22s;}
+.fav-btn:hover{border-color:var(--gold);}
+.fav-btn:hover svg{fill:var(--gold-text);}
+.fav-btn.active{border-color:var(--gold-border);background:var(--gold-tint);}
+.fav-btn.active svg{fill:var(--gold-text);}
 .job-pay{
   font-family:var(--font-display);font-size:25px;font-weight:700;
   color:var(--gold-text);letter-spacing:.4px;margin-bottom:14px;
@@ -431,8 +505,24 @@ button{font-family:var(--font-body);}
 }
 .job-modal-title{
   font-family:var(--font-display);font-size:24px;font-weight:700;
-  color:var(--text);line-height:1.25;margin-bottom:10px;padding-right:40px;
+  color:var(--text);line-height:1.25;margin-bottom:12px;padding-right:40px;
 }
+.job-modal-title + .job-badges{margin-bottom:14px;}
+/* Честная плашка для глобальных офферов (гео = вся Россия) */
+.geo-note{
+  font-size:12.5px;font-weight:600;color:var(--gold-text);
+  background:var(--gold-tint);border:1px solid var(--gold-border);
+  border-radius:12px;padding:10px 14px;margin-bottom:6px;line-height:1.5;
+}
+/* Модалка обратной связи: «получилось устроиться?» */
+.feedback-text{
+  font-size:14.5px;color:var(--text-soft);line-height:1.65;
+  margin:-6px 0 20px;
+}
+.feedback-text strong{color:var(--gold-text);font-weight:800;}
+.feedback-buttons{display:flex;flex-direction:column;gap:9px;}
+.feedback-buttons .btn-yes,
+.feedback-buttons .btn-no{width:100%;padding:13px 20px;font-size:14px;}
 .job-modal-pay{
   font-family:var(--font-display);font-size:28px;font-weight:700;
   color:var(--gold-text);margin-bottom:18px;
@@ -509,6 +599,9 @@ button{font-family:var(--font-body);}
 
 /* ================= ДОСТУПНОСТЬ (клавиатура) ================= */
 .filter-btn:focus-visible,
+.group-btn:focus-visible,
+.sort-select:focus-visible,
+.fav-btn:focus-visible,
 .city-btn:focus-visible,
 .theme-toggle:focus-visible,
 .btn-apply:focus-visible,
