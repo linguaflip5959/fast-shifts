@@ -1,27 +1,23 @@
 /* ============================================================
-   БЫСТРЫЕ СМЕНЫ — Service Worker v12
-   1) В index.html добавлен код подтверждения прав на площадку
-      (7ftz2lh2eczgzn64): meta-тег + скрытый элемент.
-   2) Промо-карточки Яндекса убраны из ленты по решению владельца:
-      вместо них в каждой модалке вакансии нативная строка
-      «Ссылки проверены в Яндекс Браузере» — слово «Яндекс Браузере»
-      ведёт по партнёрской ссылке Яндекс Дистрибуции (клик = установка
-      браузера, оплата за подтверждённую установку). Рядом пометка
-      «Реклама».
-   3) script.js: константа BROWSER_AD_URL; поле cta (свой текст
-      кнопки в модалке) — оставлено для будущих форматов.
-   4) Получен erid-токен креатива (5jtCeReNx12oak2tUyNEwv6):
-      дописан параметром &erid= к BROWSER_AD_URL и показан мелким
-      шрифтом в пометке «Реклама» в модалке вакансии (style.css:
-      класс .ad-erid).
-   5) Новый оффер «Магнит Доставка» (авто-/велокурьеры): 16 карточек
-      по городам с тарифами из таблицы оффера (id 1801–1816, в ленте
-      после Яндекс.Еды). Ссылка на отклик — заглушка
-      TODO_MAGNIT_ADVT_LINK: будет заменена advt.pro-ссылкой оффера;
-      applyJob блокирует переход по заглушке тостом.
+   БЫСТРЫЕ СМЕНЫ — Service Worker v15
+   Стратегии:
+   - navigation (index.html) и jobs.json — network-first: обновления
+     гео и каталога доезжают до пользователей, офлайн — из кэша.
+   - Своя статика — cache-first с версионированным именем кэша
+     (бамп CACHE_NAME при изменении style.css/script.js/index.html).
+   - Шрифты CDN — cache-first, работают офлайн.
+   - Активация: старые версии кэша удаляются, клиенты перехватываются.
+   Changelog:
+   v15: флаг active в офферах — мгновенное вкл/выкл карточек правкой
+        jobs.json (SW-кэш бампать не нужно, каталог network-first).
+        Отключены по письму Workle: Яндекс.Смены и Мойщик окон (Qlean).
+   v14: каталог jobs.json переведён на схему «офферы + per-city
+        overrides»; удалены офферы МТС и Т-Банк; белый список городов
+        (поле cities) — оффер не показывается в городах вне списка.
+        Navigation переведён на network-first.
    ============================================================ */
 
-const CACHE_NAME = 'fast-shifts-v13';
+const CACHE_NAME = 'fast-shifts-v15';
 
 const CORE_ASSETS = [
   './',
@@ -53,23 +49,40 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Сначала сеть, офлайн — последняя копия из кэша
+function networkFirst(request, fallbackUrls){
+  return fetch(request)
+    .then((res) => {
+      const copy = res.clone();
+      caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+      return res;
+    })
+    .catch(() => {
+      // Основной URL, затем запасные варианты (навигация может быть без слэша)
+      const tries = [request].concat(fallbackUrls || []);
+      return caches.match(tries[0]).then((hit) => hit ||
+        (fallbackUrls && fallbackUrls.length
+          ? caches.match(fallbackUrls[0])
+          : undefined)
+      ).then((hit) => hit || Response.error());
+    });
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
 
-  // jobs.json — всегда свежий из сети; офлайн — отдаём последнюю копию из кэша
+  // Каталог — всегда свежий из сети: обновления гео/офферов доезжают сразу
   if (url.pathname.endsWith('/jobs.json')) {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          return res;
-        })
-        .catch(() => caches.match(req))
-    );
+    event.respondWith(networkFirst(req));
+    return;
+  }
+
+  // Навигация (само приложение) — network-first: обновления UI не застревают в кэше
+  if (req.mode === 'navigate') {
+    event.respondWith(networkFirst(req, ['./', './index.html']));
     return;
   }
 

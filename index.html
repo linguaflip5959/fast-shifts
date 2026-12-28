@@ -5,7 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" id="meta-theme" content="#F7F5F0">
 <title>Быстрые смены — подработка в твоём городе</title>
-<meta name="description" content="Быстрые смены — подработка рядом с домом: курьеры, склады, грузчики, кухня. Актуальные предложения в вашем городе.">
+<meta name="description" content="Быстрые смены — подработка рядом с домом: курьеры, склады, кухня, уборка. Свободный график и свежие вакансии в вашем городе.">
+
+<!-- Яндекс.Метрика: номер счётчика (0 = не подключён; замените на свой ID из Метрики — цели apply / job_open / feedback заработают сразу) -->
+<script>
+window.FS_METRIKA_ID = 0;
+</script>
 
 <!-- Подтверждение прав на площадку: 7ftz2lh2eczgzn64 -->
 <meta name="site-verification" content="7ftz2lh2eczgzn64">
@@ -96,21 +101,31 @@
   </div>
 </div>
 
-<!-- ================= ФИЛЬТРЫ ================= -->
-<nav class="filters" id="filters" aria-label="Категории занятости">
-  <button class="filter-btn active" data-filter="all">Все</button>
-  <button class="filter-btn" data-filter="courier">Курьеры</button>
-  <button class="filter-btn" data-filter="warehouse">Склады</button>
-  <button class="filter-btn" data-filter="loader">Грузчики</button>
-  <button class="filter-btn" data-filter="kitchen">Кухня</button>
-  <button class="filter-btn" data-filter="promo">Промо</button>
+<!-- ================= ГРУППЫ ЗАНЯТОСТИ ================= -->
+<nav class="groups" aria-label="Тип занятости">
+  <button class="group-btn active" data-group="gig">Подработка</button>
+  <button class="group-btn" data-group="long">Вахта и постоянная</button>
 </nav>
+
+<!-- ================= ФИЛЬТРЫ (строятся из каталога) ================= -->
+<nav class="filters" id="filters" aria-label="Категории занятости"></nav>
 
 <!-- ================= ВАКАНСИИ ================= -->
 <main class="jobs-container">
+  <div class="toolbar">
+    <div class="search-wrap job-search-wrap">
+      <input type="text" class="city-search job-search" id="job-search" placeholder="Поиск: курьер, склад, вахта…" autocomplete="off" aria-label="Поиск вакансий">
+      <svg viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+    </div>
+    <select class="sort-select" id="sort-select" aria-label="Сортировка">
+      <option value="default">По умолчанию</option>
+      <option value="income">Доход: выше</option>
+      <option value="new">Сначала свежие</option>
+    </select>
+  </div>
   <div class="jobs-header">
     <h1 class="jobs-title">Актуальные вакансии</h1>
-    <span class="jobs-count" id="jobs-count">0 предложений</span>
+    <span class="jobs-count" id="jobs-count" aria-live="polite">0 предложений</span>
   </div>
   <div class="jobs-grid" id="jobs-list"></div>
 </main>
@@ -142,8 +157,24 @@
   <div class="modal-content" id="job-modal-content"></div>
 </div>
 
+<!-- ================= МОДАЛКА ОБРАТНОЙ СВЯЗИ ================= -->
+<div class="modal" id="feedback-modal" role="dialog" aria-modal="true" aria-label="Обратная связь по отклику">
+  <div class="modal-content">
+    <button class="btn-close-modal" id="feedback-close" aria-label="Закрыть">
+      <svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12 19 6.4z"/></svg>
+    </button>
+    <div class="modal-title">Как всё прошло?</div>
+    <p class="feedback-text" id="feedback-text"></p>
+    <div class="feedback-buttons">
+      <button class="btn-yes" data-answer="yes">Да, устроился</button>
+      <button class="btn-no" data-answer="no">Нет</button>
+      <button class="btn-no" data-answer="unreached">Не дошёл до оформления</button>
+    </div>
+  </div>
+</div>
+
 <!-- ================= ТОСТ ================= -->
-<div class="toast" id="toast">
+<div class="toast" id="toast" role="status" aria-live="polite">
   <svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z"/></svg>
   <span id="toast-text"></span>
 </div>
