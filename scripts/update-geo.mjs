@@ -65,7 +65,8 @@ const GEO_CONFIG = {
     mode: 'rates',
   },
   samokat: {
-    sheet: '',            // таблица GEO Самоката — вставить ссылку, когда появится
+    // «Выход на стажировку» — города, где курьер Самоката выходит на стажировку
+    sheet: 'https://docs.google.com/spreadsheets/d/1Ip-t0DyDmEhtc74prqcdiAN6fQDB3yHmLB5QLPQIOBM/edit?gid=0#gid=0',
     mode: 'cities',
     column: 'Город',
   },
@@ -80,6 +81,17 @@ const CATALOG_FIXES = {
   // Ozon-склад: оформление по ТК РФ, график 2/2 — постоянная работа,
   // не выдаём её за подработку (ТЗ 3.1, честность выдачи).
   'ozon-warehouse': { kind: 'permanent' },
+};
+
+// Контрольные значения из брифа «Магнит Доставки» (на момент ТЗ). Расхождение
+// не блокирует обновление, но это звоночек: либо рекламодатель поменял тарифы,
+// либо парсер промахнулся по колонкам. Устаревшие значения можно править тут.
+// (Паритет с scripts/update-geo.py — контрольные значения одинаковы.)
+const SANITY_RATES = {
+  "Казань": { autoDay: 6720, ebikeDay: 6000, bikeDay: 5400 },
+  "Москва": { autoDay: 9600 },
+  "Одинцово": { autoDay: 10800 },
+  "Мурино": { autoDay: 9360 },
 };
 
 function log(msg){ console.log(msg); }
@@ -301,6 +313,17 @@ async function main(){
       const cities = Array.from(byCity.keys()).sort((a, b) => a.localeCompare(b, 'ru'));
       const noRate = cities.filter(c => byCity.get(c).autoDay == null);
       if (noRate.length) warn(`${id}: без ставки авто (показывается дефолт шаблона): ${noRate.join(', ')}`);
+
+      // Контрольные значения из брифа: расхождение = тарифы сменились или парсер промахнулся
+      for (const [city, expects] of Object.entries(SANITY_RATES)){
+        const rec = byCity.get(city);
+        if (!rec) continue;
+        for (const [k, v] of Object.entries(expects)){
+          if (rec[k] != null && rec[k] !== v){
+            warn(`${id}: ${city}.${k} = ${rec[k]}, а в брифе было ${v} — рекламодатель поменял тарифы или парсер промахнулся по колонкам.`);
+          }
+        }
+      }
 
       /* --- overrides: ставки + лимит мест; город = дефолту шаблона — не дублируем --- */
       const sameAsDefault = (vars) => offer.vars &&
