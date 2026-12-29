@@ -214,7 +214,11 @@ async function loadJobs(){
 }
 
 function ensureCityInList(city){
-  if (city && !cities.includes(city)) cities.push(city);
+  if (!city || cities.includes(city)) return;
+  // Вставляем в сортированную позицию (localeCompare 'ru', как при загрузке),
+  // а не в конец — список городов не «разъезжается» после IP-определения.
+  const i = cities.findIndex(c => c.localeCompare(city, 'ru') > 0);
+  if (i === -1) cities.push(city); else cities.splice(i, 0, city);
 }
 
 // Разворачивание оффера для конкретного города: per-city overrides + подстановка шаблона
@@ -287,7 +291,8 @@ async function init(){
   await loadJobs();
   bindStaticEvents();
 
-  const savedCity = localStorage.getItem('selectedCity');
+  let savedCity = null;
+  try { savedCity = localStorage.getItem('selectedCity'); } catch(e){ /* приватный режим Safari */ }
   if (savedCity){
     currentCity = savedCity;
     ensureCityInList(savedCity);
@@ -311,6 +316,40 @@ function updateCityUI(){
 }
 
 // --- Геолокация по IP: не блокирует рендер, 4 cек на ответ, дефолт Казань ---
+// get.geojs.io возвращает названия городов латиницей ("Kazan", "Moscow") —
+// без словаря определённый город никогда не совпадает с русским каталогом:
+// пользователь видел бы «вы из Kazan» и только общероссийские офферы.
+// Словарь покрывает крупные города, реально присутствующие в каталоге;
+// незнакомое название проходит как есть (прежнее поведение).
+const EN_CITY_TO_RU = {
+  "Moscow": "Москва", "Saint Petersburg": "Санкт-Петербург", "Novosibirsk": "Новосибирск",
+  "Yekaterinburg": "Екатеринбург", "Kazan": "Казань", "Nizhny Novgorod": "Нижний Новгород",
+  "Chelyabinsk": "Челябинск", "Samara": "Самара", "Omsk": "Омск", "Rostov-on-Don": "Ростов-на-Дону",
+  "Ufa": "Уфа", "Krasnoyarsk": "Красноярск", "Voronezh": "Воронеж", "Perm": "Пермь",
+  "Volgograd": "Волгоград", "Krasnodar": "Краснодар", "Saratov": "Саратов", "Tyumen": "Тюмень",
+  "Tolyatti": "Тольятти", "Izhevsk": "Ижевск", "Barnaul": "Барнаул", "Ulyanovsk": "Ульяновск",
+  "Irkutsk": "Иркутск", "Khabarovsk": "Хабаровск", "Yaroslavl": "Ярославль",
+  "Vladivostok": "Владивосток", "Makhachkala": "Махачкала", "Tomsk": "Томск",
+  "Orenburg": "Оренбург", "Kemerovo": "Кемерово", "Ryazan": "Рязань", "Astrakhan": "Астрахань",
+  "Naberezhnye Chelny": "Набережные Челны", "Penza": "Пенза", "Lipetsk": "Липецк",
+  "Kirov": "Киров", "Cheboksary": "Чебоксары", "Tula": "Тула", "Kaliningrad": "Калининград",
+  "Balashikha": "Балашиха", "Kursk": "Курск", "Sochi": "Сочи", "Stavropol": "Ставрополь",
+  "Tver": "Тверь", "Magnitogorsk": "Магнитогорск", "Ivanovo": "Иваново", "Bryansk": "Брянск",
+  "Nizhny Tagil": "Нижний Тагил", "Surgut": "Сургут", "Vladikavkaz": "Владикавказ",
+  "Smolensk": "Смоленск", "Kurgan": "Курган", "Arkhangelsk": "Архангельск",
+  "Vladimir": "Владимир", "Sterlitamak": "Стерлитамак", "Volzhsky": "Волжский",
+  "Belgorod": "Белгород", "Kaluga": "Калуга", "Abakan": "Абакан",
+  "Odintsovo": "Одинцово", "Khimki": "Химки", "Mytishchi": "Мытищи", "Lyubertsy": "Люберцы",
+  "Podolsk": "Подольск", "Korolyov": "Королёв", "Krasnogorsk": "Красногорск",
+  "Dolgoprudny": "Долгопрудный", "Vidnoye": "Видное", "Reutov": "Реутов",
+  "Shchelkovo": "Щёлково", "Ramenskoye": "Раменское", "Sergiev Posad": "Сергиев Посад",
+  "Zelenograd": "Зеленоград", "Naro-Fominsk": "Наро-Фоминск", "Serpukhov": "Серпухов",
+  "Orekhovo-Zuyevo": "Орехово-Зуево", "Domodedovo": "Домодедово", "Schelkovo": "Щёлково"
+};
+function mapDetectedCity(name){
+  return EN_CITY_TO_RU[name] || name;
+}
+
 function detectCityByIP(){
   const confirmBlock = document.getElementById("city-confirm");
   const confirmText = document.querySelector('.city-confirm-text');
@@ -322,7 +361,7 @@ function detectCityByIP(){
   fetch('https://get.geojs.io/v1/ip/geo.json', { signal: controller.signal })
     .then(r => r.json())
     .then(data => {
-      const detectedCity = data.city || data.region || "Казань";
+      const detectedCity = mapDetectedCity(data.city || data.region || "Казань");
       if (!userPickedCity){
         currentCity = detectedCity;
         ensureCityInList(detectedCity);
@@ -410,7 +449,8 @@ function offerBadges(job){
   if (isLowSlots(job)) b.push(LOW_BADGE);
   if (/свобод|гибк/i.test(job.schedule || "")) b.push('Свободный график');
   if (/удал/i.test((job.schedule || "") + ' ' + (job.title || ""))) b.push('Удалённо');
-  return b;
+  // Дедупликация: kind=remote + «удалённо» в графике не должны давать два одинаковых бейджа
+  return Array.from(new Set(b));
 }
 
 function renderJobs(){
@@ -541,7 +581,7 @@ function applyJob(offer, city){
 // --- Плашка города ---
 function confirmCity(){
   document.getElementById("city-confirm").classList.remove("visible");
-  localStorage.setItem("selectedCity", currentCity);
+  try { localStorage.setItem("selectedCity", currentCity); } catch(e){ /* приватный режим Safari */ }
   showToast(`Город сохранён: ${currentCity}`);
 }
 
@@ -556,12 +596,16 @@ function openCityModal(){
 function closeCityModal(){
   closeModal(document.getElementById('city-modal'));
 }
+// Общая разметка пункта списка городов (используется и полным списком, и поиском)
+function cityItemHTML(city){
+  return `<div class="city-item ${city === currentCity ? 'current' : ''}" data-city="${escapeHtml(city)}" role="button" tabindex="0">
+      ${ICON.pin} ${escapeHtml(city)}
+    </div>`;
+}
+
 function renderCities(){
   const cityList = document.getElementById('city-list');
-  cityList.innerHTML = cities.map(city => `
-    <div class="city-item ${city === currentCity ? 'current' : ''}" data-city="${escapeHtml(city)}" role="button" tabindex="0">
-      ${ICON.pin} ${escapeHtml(city)}
-    </div>`).join('');
+  cityList.innerHTML = cities.map(cityItemHTML).join('');
 }
 function selectCity(city){
   currentCity = city;
@@ -571,7 +615,7 @@ function selectCity(city){
   document.getElementById("city-search").value = "";
   ensureCityInList(city);
   refreshJobs();
-  localStorage.setItem("selectedCity", city);
+  try { localStorage.setItem("selectedCity", city); } catch(e){ /* приватный режим Safari */ }
   showToast(`Город: ${city}`);
 }
 
@@ -592,10 +636,7 @@ document.getElementById('city-search').addEventListener('input', function(e){
   const cityList = document.getElementById('city-list');
 
   const filteredCities = cities.filter(city => city.toLowerCase().includes(searchLower));
-  let html = filteredCities.map(city => `
-    <div class="city-item ${city === currentCity ? 'current' : ''}" data-city="${escapeHtml(city)}" role="button" tabindex="0">
-      ${ICON.pin} ${escapeHtml(city)}
-    </div>`).join('');
+  let html = filteredCities.map(cityItemHTML).join('');
 
   // Ввели 3+ символа, а такого города нет — даём выбрать вручную
   if (searchTerm.length >= 3){
