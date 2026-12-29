@@ -1,7 +1,9 @@
 /* ============================================================
    БЫСТРЫЕ СМЕНЫ — логика приложения
    Каталог: jobs.json v2 — офферы (шаблон + per-city overrides),
-   разворачиваются по выбранному городу.
+   разворачиваются по выбранному городу. Overrides несут ставки
+   (pay_day/pay_month/pay_ebike/pay_bike) и лимит мест (slots)
+   из таблицы рекламодателя (обновляет scripts/update-geo.mjs).
    ============================================================ */
 
 // --- Регистрация Service Worker для PWA ---
@@ -87,6 +89,10 @@ let userPickedCity = false;     // пользователь успел поме�
 const FAV_KEY = 'fs-fav';
 let favorites = new Set();
 try { favorites = new Set(JSON.parse(localStorage.getItem(FAV_KEY)) || []); } catch(e){}
+
+// Порог «мест почти нет» из таблицы рекламодателя (слоты ≤ 15 — город протух)
+const LOW_SLOTS = 15;
+const LOW_BADGE = 'мест почти нет';
 
 const TYPE_LABELS = {
   courier: "Курьеры", warehouse: "Склады", loader: "Грузчики", kitchen: "Кухня",
@@ -226,6 +232,8 @@ function expandOffer(o, city){
     id: o.id, title: o.title, source: o.source, type: o.type, kind: o.kind,
     geo: o.geo, city: city,
     pay: fill(pay), payNum: ov.payNum || o.payNum || payToNum(fill(pay)),
+    slots: (ov.slots === undefined) ? null : ov.slots,   // лимит мест из таблицы рекламодателя
+    limitNote: ov.limit || null,
     schedule: o.schedule, experience: o.experience, date: o.date, url: o.url,
     cta: o.cta, description: fill(ov.description || o.description)
   };
@@ -249,55 +257,6 @@ async function retryLoadJobs(){
   jobsLoadFailed = false;
   await loadJobs();
   refreshJobs();
-}
-
-/* ============================================================
-   ОДОМЕТР КЛИКОВ + ОБРАТНАЯ СВЯЗЬ
-   Клики пишутся в localStorage; через 7 дней без ответа — один раз
-   спрашиваем «получилось устроиться?» (одна модалка за сессию).
-   ============================================================ */
-const CLICKS_KEY = 'fs-clicks';
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-function loadClicks(){
-  try { return JSON.parse(localStorage.getItem(CLICKS_KEY)) || []; } catch(e){ return []; }
-}
-function saveClicks(clicks){
-  try { localStorage.setItem(CLICKS_KEY, JSON.stringify(clicks.slice(-50))); } catch(e){}
-}
-function logClick(offer, city){
-  const clicks = loadClicks();
-  clicks.push({ id: offer.id, title: offer.title, city: city, ts: Date.now(), answered: null, asked: false });
-  saveClicks(clicks);
-}
-function maybeAskFeedback(){
-  try {
-    if (sessionStorage.getItem('fs-fb-shown')) return; // не больше одной модалки за сессию
-    const clicks = loadClicks();
-    const pending = clicks.filter(c => !c.answered && !c.asked && (Date.now() - c.ts) > WEEK_MS);
-    if (!pending.length) return;
-    const click = pending[pending.length - 1];
-    click.asked = true;
-    saveClicks(clicks);
-    sessionStorage.setItem('fs-fb-shown', '1');
-    // не спорим с другими модалками
-    if (document.querySelector('.modal.active')) return;
-    showFeedbackModal(click);
-  } catch(e){ /* приватный режим — просто пропускаем */ }
-}
-function showFeedbackModal(click){
-  document.getElementById('feedback-text').innerHTML =
-    `Вы откликались на «<strong>${escapeHtml(click.title)}</strong>» (${escapeHtml(click.city)}). Получилось устроиться?`;
-  document.querySelectorAll('#feedback-modal [data-answer]').forEach(btn => {
-    btn.onclick = () => {
-      const clicks = loadClicks();
-      const c = clicks.find(x => x.ts === click.ts && x.id === click.id);
-      if (c) { c.answered = btn.dataset.answer; saveClicks(clicks); }
-      trackGoal('feedback', { offer: click.id, answer: btn.dataset.answer });
-      closeModal(document.getElementById('feedback-modal'));
-      showToast('Спасибо за ответ!');
-    };
-  });
-  openModal(document.getElementById('feedback-modal'));
 }
 
 /* ============================================================
@@ -338,7 +297,6 @@ async function init(){
     // Рендер уже произошёл с дефолтом — IP-определение ничего не блокирует
     detectCityByIP();
   }
-  setTimeout(maybeAskFeedback, 2500);
 }
 if (document.readyState === 'loading'){
   document.addEventListener('DOMContentLoaded', init);
@@ -421,7 +379,11 @@ function getFilteredJobs(){
     const q = searchQuery.toLowerCase();
     list = list.filter(j => (j.title + ' ' + j.description).toLowerCase().includes(q));
   }
-  if (sortMode === 'income'){
+  if (sortMode === 'default'){
+    // Приоритет выдачи: порядок каталога (короткий цикл — сверху),
+    // города с «мест почти нет» — в конец ленты (sort стабилен)
+    list = list.slice().sort((a,b) => (isLowSlots(a) ? 1 : 0) - (isLowSlots(b) ? 1 : 0));
+  } else if (sortMode === 'income'){
     list = list.slice().sort((a,b) => (b.payNum || 0) - (a.payNum || 0));
   } else if (sortMode === 'new'){
     list = list.slice().sort((a,b) => String(b.date || '').localeCompare(String(a.date || ''), 'ru'));
@@ -433,8 +395,19 @@ function getFilteredJobs(){
    ОТРИСОВКА ЛЕНТЫ
    ============================================================ */
 // Честные ярлыки: подработка не выдаётся за вахту и наоборот
+function isLowSlots(j){
+  return (j.slots !== null && j.slots !== undefined && j.slots <= LOW_SLOTS);
+}
 function offerBadges(job){
-  const b = [KIND_LABELS[job.kind] || 'Вакансия'];
+  const b = [];
+  // Вид занятости: постоянная работа не выдаётся за подработку
+  if (job.kind === 'permanent'){
+    b.push(/2\/2/.test(job.schedule || "") ? 'Постоянная 2/2' : 'Постоянная');
+  } else {
+    b.push(KIND_LABELS[job.kind] || 'Вакансия');
+  }
+  // Авто-пауза протухших городов: лимит мест из таблицы рекламодателя
+  if (isLowSlots(job)) b.push(LOW_BADGE);
   if (/свобод|гибк/i.test(job.schedule || "")) b.push('Свободный график');
   if (/удал/i.test((job.schedule || "") + ' ' + (job.title || ""))) b.push('Удалённо');
   return b;
@@ -494,7 +467,7 @@ function renderJobs(){
         <button class="fav-btn ${isFav ? 'active' : ''}" data-fav="${escapeHtml(job.id)}" aria-label="${isFav ? 'Убрать из избранного' : 'Добавить в избранное'}" aria-pressed="${isFav}">${ICON.star}</button>
       </div>
       <div class="job-badges">
-        ${badges.map(b => `<span class="job-badge">${escapeHtml(b)}</span>`).join('')}
+        ${badges.map(b => `<span class="job-badge${b === LOW_BADGE ? ' job-badge-low' : ''}">${escapeHtml(b)}</span>`).join('')}
         <span class="job-badge job-badge-type">${chipLabel}</span>
       </div>
       <div class="job-pay">${escapeHtml(job.pay)}</div>
@@ -544,7 +517,7 @@ document.getElementById('jobs-list').addEventListener('keydown', function(e){
    ОТКЛИК
    Метки w_sub1..w_sub4 пробрасываются в статистику Workle:
    w_sub1 = канал (pwa_app), w_sub2 = город пользователя,
-   w_sub3 = id оффера, w_sub4 = источник. Клики пишем в одометр.
+   w_sub3 = id оффера, w_sub4 = источник.
    ============================================================ */
 function applyJob(offer, city){
   // Заглушка ссылки оффера (TODO_…): честный тост вместо битого перехода
@@ -554,9 +527,8 @@ function applyJob(offer, city){
   }
   const params = `w_sub1=pwa_app&w_sub2=${encodeURIComponent(city)}&w_sub3=${encodeURIComponent(offer.id)}&w_sub4=${encodeURIComponent(offer.source || '')}`;
   const finalUrl = offer.url + (offer.url.includes('?') ? '&' : '?') + params;
-  // Цель и одометр — ДО window.open (иначе переход может «съесть» отправку)
+  // Цель Метрики — ДО window.open (иначе переход может «съесть» отправку)
   trackGoal('apply', { offer: offer.id, city: city, source: offer.source || '' });
-  logClick(offer, city);
   showToast(offer.cta ? 'Открываем…' : 'Переходим к форме отклика…');
   // Открываем синхронно в момент клика — иначе блокировщик всплывающих окон
   // может порезать переход. Если окно заблокировано — ведём текущей вкладкой.
@@ -651,6 +623,10 @@ function openJobModal(id){
   const geoNote = (job.geo === 'russia')
     ? `<div class="geo-note">Оффер доступен в большинстве городов России — уточните наличие в вашем городе при отклике.</div>`
     : '';
+  // Честное предупреждение: в городе мест почти нет (лимит из таблицы рекламодателя)
+  const lowSlotsNote = isLowSlots(job)
+    ? `<div class="geo-note geo-note-warn">Внимание: в этом городе мест почти нет (лимит — до ${escapeHtml(String(job.slots))}). Наличие уточняйте при отклике.</div>`
+    : '';
 
   trackGoal('job_open', { offer: job.id, city: currentCity });
 
@@ -661,7 +637,7 @@ function openJobModal(id){
     <div class="job-modal-source">${chipLabel}</div>
     <div class="job-modal-title">${escapeHtml(job.title)}</div>
     <div class="job-badges">
-      ${badges.map(b => `<span class="job-badge">${escapeHtml(b)}</span>`).join('')}
+      ${badges.map(b => `<span class="job-badge${b === LOW_BADGE ? ' job-badge-low' : ''}">${escapeHtml(b)}</span>`).join('')}
     </div>
     <div class="job-modal-pay">${escapeHtml(job.pay)}</div>
     <div class="job-modal-tags">
@@ -671,6 +647,7 @@ function openJobModal(id){
       <span class="job-tag">${ICON.clock} Обновлено: ${escapeHtml(job.date)}</span>
     </div>
     ${geoNote}
+    ${lowSlotsNote}
     <div class="job-modal-divider"></div>
     <div class="job-modal-description">${escapeHtml(description)}</div>
     <div class="ad-note">Ссылки проверены в <a href="${BROWSER_AD_URL.replace(/&/g, '&amp;')}" target="_blank" rel="noopener noreferrer nofollow">Яндекс Браузере</a><span class="ad-mark">Реклама</span><span class="ad-erid">erid: ${BROWSER_AD_ERID}</span></div>
@@ -707,11 +684,9 @@ function bindStaticEvents(){
   document.getElementById('btn-city-yes').addEventListener('click', confirmCity);
   document.getElementById('btn-city-no').addEventListener('click', openCityModal);
   document.getElementById('city-modal-close').addEventListener('click', closeCityModal);
-  document.getElementById('feedback-close').addEventListener('click', () =>
-    closeModal(document.getElementById('feedback-modal')));
 
   // Клик по затемнению закрывает любую модалку
-  ['city-modal', 'job-modal', 'feedback-modal'].forEach(id => {
+  ['city-modal', 'job-modal'].forEach(id => {
     document.getElementById(id).addEventListener('click', function(e){
       if (e.target === this) closeModal(this);
     });
