@@ -350,6 +350,11 @@ button{font-family:var(--font-body);}
   color:var(--gold-text);
   background:var(--gold-tint);border-color:var(--gold-border);
 }
+/* «Мест почти нет»: лимит мест из таблицы рекламодателя почти исчерпан */
+.job-badge-low{
+  color:#e05252;
+  background:rgba(224,82,82,.12);border-color:rgba(224,82,82,.4);
+}
 /* Кнопка избранного на карточке */
 .fav-btn{
   flex:0 0 auto;width:34px;height:34px;border-radius:50%;
@@ -514,15 +519,11 @@ button{font-family:var(--font-body);}
   background:var(--gold-tint);border:1px solid var(--gold-border);
   border-radius:12px;padding:10px 14px;margin-bottom:6px;line-height:1.5;
 }
-/* Модалка обратной связи: «получилось устроиться?» */
-.feedback-text{
-  font-size:14.5px;color:var(--text-soft);line-height:1.65;
-  margin:-6px 0 20px;
+/* Предупреждение «мест почти нет» в модалке вакансии */
+.geo-note-warn{
+  color:#e05252;
+  background:rgba(224,82,82,.1);border-color:rgba(224,82,82,.38);
 }
-.feedback-text strong{color:var(--gold-text);font-weight:800;}
-.feedback-buttons{display:flex;flex-direction:column;gap:9px;}
-.feedback-buttons .btn-yes,
-.feedback-buttons .btn-no{width:100%;padding:13px 20px;font-size:14px;}
 .job-modal-pay{
   font-family:var(--font-display);font-size:28px;font-weight:700;
   color:var(--gold-text);margin-bottom:18px;
