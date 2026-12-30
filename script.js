@@ -716,7 +716,7 @@ function openJobModal(id){
     ${lowSlotsNote}
     <div class="job-modal-divider"></div>
     <div class="job-modal-description">${escapeHtml(description)}</div>
-    <div class="ad-note">Ссылки проверены в <a href="${BROWSER_AD_URL.replace(/&/g, '&amp;')})" target="_blank" rel="noopener noreferrer nofollow">Яндекс Браузере</a><span class="ad-mark">Реклама</span><span class="ad-erid">erid: ${BROWSER_AD_ERID}</span></div>
+    <div class="ad-note">Ссылки проверены в <a href="${BROWSER_AD_URL.replace(/&/g, '&amp;')}" target="_blank" rel="noopener noreferrer nofollow">Яндекс Браузере</a><span class="ad-mark">Реклама</span><span class="ad-erid">erid: ${BROWSER_AD_ERID}</span></div>
     <button class="btn-modal-apply" id="btn-job-apply">${escapeHtml(job.cta || 'Откликнуться')} ${ICON.arrow}</button>`;
 
   document.getElementById('job-modal-close').addEventListener('click', () => closeJobModal());
