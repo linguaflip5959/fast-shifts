@@ -79,7 +79,8 @@ GEO_CONFIG = {
         "mode": "rates",
     },
     "samokat": {
-        "sheet": "",            # таблица GEO Самоката — вставить ссылку, когда появится
+        # «Выход на стажировку» — города, где курьер Самоката выходит на стажировку
+        "sheet": "https://docs.google.com/spreadsheets/d/1Ip-t0DyDmEhtc74prqcdiAN6fQDB3yHmLB5QLPQIOBM/edit?gid=0#gid=0",
         "mode": "cities",
         "column": "Город",
     },
