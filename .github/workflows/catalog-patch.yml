@@ -39,7 +39,7 @@ jobs:
         run: |
           git config user.name  "catalog-bot"
           git config user.email "actions@github.com"
-          git add jobs.json scripts/update-geo.mjs scripts/update-geo.py
+          git add jobs.json scripts/update-geo.mjs scripts/update-geo.py index.html script.js style.css sw.js
           if git diff --cached --quiet; then
             echo "Нет изменений — коммит не нужен."
           else
