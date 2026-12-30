@@ -19,6 +19,10 @@
   --gold-tint:rgba(212,175,55,.07);
   --gold-border:rgba(212,175,55,.28);
   --gold-glow:rgba(212,175,55,.25);
+  --vahta:#B85C2E;               /* Pumpkin Orange (Forest-Osen) — рубрика «Вахта» */
+  --vahta-text:#E8A275;          /* светлый оттенок для тёмного фона */
+  --vahta-tint:rgba(184,92,46,.16);
+  --vahta-border:rgba(232,162,117,.38);
   --header-bg:rgba(13,24,42,.82);
   --backdrop:rgba(7,12,22,.66);
   --shadow-card:0 18px 40px rgba(0,0,0,.45);
@@ -54,6 +58,10 @@
   --backdrop:rgba(45,42,38,.45);
   --shadow-card:0 16px 36px rgba(45,42,38,.13);
   --shadow-gold:0 4px 16px rgba(201,162,39,.32);
+  --vahta:#B85C2E;
+  --vahta-text:#9A4E1E;
+  --vahta-tint:rgba(184,92,46,.10);
+  --vahta-border:rgba(154,78,30,.42);
   --scroll-track:#EFECE4; --scroll-thumb:#C9BFAB;
   --sel:rgba(201,162,39,.32);
   --card-grad:linear-gradient(155deg, var(--surface) 0%, var(--surface-2) 100%);
@@ -231,6 +239,37 @@ button{font-family:var(--font-body);}
   box-shadow:0 0 0 1px var(--gold-border) inset;
 }
 
+/* Счётчик офферов на рубрике (заполняется после загрузки каталога) */
+.group-count{
+  display:inline-block;min-width:20px;margin-left:6px;padding:1px 7px;
+  border-radius:var(--r-pill);
+  font-size:11px;font-weight:800;line-height:1.5;
+  background:var(--surface-3);border:1px solid var(--line-strong);
+  color:var(--muted);
+}
+.group-count:empty{display:none;}
+.group-btn.active .group-count{
+  background:var(--gold-tint);border-color:var(--gold-border);color:var(--gold-text);
+}
+/* Активная рубрика «Вахта» — тыквенный акцент вместо золотого */
+.group-btn[data-group="vahta"].active{
+  color:var(--vahta-text);
+  border-color:var(--vahta-border);
+  background:var(--vahta-tint);
+  box-shadow:0 0 0 1px var(--vahta-border) inset;
+}
+.group-btn[data-group="vahta"].active .group-count{
+  background:var(--vahta-tint);border-color:var(--vahta-border);color:var(--vahta-text);
+}
+
+/* Узкие экраны: три рубрики со счётчиками не помещаются — счётчики прячем */
+@media (max-width:480px){
+  .group-count{display:none !important;}
+}
+@media (max-width:400px){
+  .group-btn{padding:10px 8px;font-size:12px;letter-spacing:0;}
+}
+
 /* ================= ФИЛЬТРЫ ================= */
 .filters{
   display:flex;gap:8px;
@@ -354,6 +393,11 @@ button{font-family:var(--font-body);}
 .job-badge-low{
   color:#e05252;
   background:rgba(224,82,82,.12);border-color:rgba(224,82,82,.4);
+}
+
+.job-badge-vahta{
+  color:var(--vahta-text);
+  background:var(--vahta-tint);border-color:var(--vahta-border);
 }
 /* Кнопка избранного на карточке */
 .fav-btn{

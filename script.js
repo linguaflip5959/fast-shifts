@@ -80,7 +80,7 @@ let jobsData = [];
 let cities = [];
 let currentCity = "Казань";     // дефолт, пока город не выбран/не определён
 let currentFilter = "all";      // чип: all | type | fav
-let currentGroup = "gig";       // gig (подработка) | long (вахта и постоянная)
+let currentGroup = "gig";       // gig (подработка) | vahta (вахта) | permanent (постоянная)
 let searchQuery = "";
 let sortMode = "default";       // default | income | new
 let jobsLoadFailed = false;
@@ -93,6 +93,7 @@ try { favorites = new Set(JSON.parse(localStorage.getItem(FAV_KEY)) || []); } ca
 // Порог «мест почти нет» из таблицы рекламодателя (слоты ≤ 15 — город протух)
 const LOW_SLOTS = 15;
 const LOW_BADGE = 'мест почти нет';
+const VAHTA_BADGE = 'Вахта';     // цветной бейдж рубрики (акцент Pumpkin Orange в style.css)
 
 const TYPE_LABELS = {
   courier: "Курьеры", warehouse: "Склады", loader: "Грузчики", kitchen: "Кухня",
@@ -251,6 +252,7 @@ function visibleOffers(city){
 // Пересобрать развёрнутый каталог под текущий город и перерисовать ленту
 function refreshJobs(){
   jobsData = visibleOffers(currentCity).map(o => expandOffer(o, currentCity));
+  updateGroupCounts();
   buildChips();
   renderJobs();
 }
@@ -379,11 +381,28 @@ function detectCityByIP(){
 
 /* ============================================================
    ГРУППЫ, ЧИПЫ, ФИЛЬТРЫ
-   Группа «Подработка» (kind=gig) — по умолчанию; вахта и постоянная
-   работа вынесены в отдельную явно названную группу.
+   Три явные рубрики занятости: «Подработка» (kind=gig), «Вахта»
+   (kind=vahta) и «Постоянная» (kind=permanent). Смешивать нельзя:
+   вахта — это переезд на объект на месяц и больше, а не смена
+   рядом с домом.
    ============================================================ */
 function inGroup(o){
-  return (currentGroup === 'gig') ? o.kind === 'gig' : (o.kind === 'vahta' || o.kind === 'permanent');
+  // Редкий kind=remote/неизвестный не теряется — показываем в «Подработке»
+  if (currentGroup === 'gig') return o.kind !== 'vahta' && o.kind !== 'permanent';
+  return o.kind === currentGroup;
+}
+
+// Счётчики на рубриках: сколько карточек каждой группы видно в текущем городе
+function updateGroupCounts(){
+  const counts = { gig: 0, vahta: 0, permanent: 0 };
+  jobsData.forEach(o => {
+    const g = (o.kind === 'vahta' || o.kind === 'permanent') ? o.kind : 'gig';
+    counts[g]++;
+  });
+  document.querySelectorAll('.group-count').forEach(el => {
+    const g = el.dataset.countFor;
+    if (counts[g] !== undefined) el.textContent = String(counts[g]);
+  });
 }
 
 // Чипы строятся из типов, реально присутствующих в текущей группе И городе —
@@ -436,6 +455,12 @@ function getFilteredJobs(){
 // Честные ярлыки: подработка не выдаётся за вахту и наоборот
 function isLowSlots(j){
   return (j.slots !== null && j.slots !== undefined && j.slots <= LOW_SLOTS);
+}
+
+// CSS-класс бейджа: красный — «мест почти нет», тыквенный — рубрика «Вахта»
+function badgeClass(b){
+  return (b === LOW_BADGE) ? ' job-badge-low'
+    : (b === VAHTA_BADGE) ? ' job-badge-vahta' : '';
 }
 function offerBadges(job){
   const b = [];
@@ -507,7 +532,7 @@ function renderJobs(){
         <button class="fav-btn ${isFav ? 'active' : ''}" data-fav="${escapeHtml(job.id)}" aria-label="${isFav ? 'Убрать из избранного' : 'Добавить в избранное'}" aria-pressed="${isFav}">${ICON.star}</button>
       </div>
       <div class="job-badges">
-        ${badges.map(b => `<span class="job-badge${b === LOW_BADGE ? ' job-badge-low' : ''}">${escapeHtml(b)}</span>`).join('')}
+        ${badges.map(b => `<span class="job-badge${badgeClass(b)}">${escapeHtml(b)}</span>`).join('')}
         <span class="job-badge job-badge-type">${chipLabel}</span>
       </div>
       <div class="job-pay">${escapeHtml(job.pay)}</div>
@@ -678,7 +703,7 @@ function openJobModal(id){
     <div class="job-modal-source">${chipLabel}</div>
     <div class="job-modal-title">${escapeHtml(job.title)}</div>
     <div class="job-badges">
-      ${badges.map(b => `<span class="job-badge${b === LOW_BADGE ? ' job-badge-low' : ''}">${escapeHtml(b)}</span>`).join('')}
+      ${badges.map(b => `<span class="job-badge${badgeClass(b)}">${escapeHtml(b)}</span>`).join('')}
     </div>
     <div class="job-modal-pay">${escapeHtml(job.pay)}</div>
     <div class="job-modal-tags">
@@ -746,7 +771,7 @@ function bindStaticEvents(){
     else if (!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
   });
 
-  // Группы: «Подработка» / «Вахта и постоянная»
+  // Рубрики: «Подработка» / «Вахта» / «Постоянная»
   document.querySelectorAll('.group-btn').forEach(button => {
     button.addEventListener('click', function(){
       if (this.dataset.group === currentGroup) return;
